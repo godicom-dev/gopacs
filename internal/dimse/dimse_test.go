@@ -100,3 +100,69 @@ func TestEchoStoreFind(t *testing.T) {
 	cancel()
 	<-errCh
 }
+
+func TestCGetPlan(t *testing.T) {
+	st, err := archive.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	ds := godicom.NewDataset()
+	for _, pair := range []struct {
+		tg tag.Tag
+		v  string
+	}{
+		{tag.PatientID, "P1"},
+		{tag.PatientName, "DOE^JANE"},
+		{tag.StudyInstanceUID, "1.2.9"},
+		{tag.SeriesInstanceUID, "1.2.9.1"},
+		{tag.SOPInstanceUID, "1.2.9.1.1"},
+		{tag.SOPClassUID, string(uid.CTImageStorage)},
+		{tag.Modality, "CT"},
+	} {
+		if err := ds.SetString(pair.tg, pair.v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fd := &godicom.FileDataset{Dataset: ds, FileMeta: godicom.NewFileMetaDataset()}
+	raw, err := godicom.EncodeFile(fd, &godicom.WriteOptions{EnforceFileFormat: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Put(raw, false); err != nil {
+		t.Fatal(err)
+	}
+
+	query := godicom.NewDataset()
+	_ = query.SetString(tag.QueryRetrieveLevel, "STUDY")
+	_ = query.SetString(tag.StudyInstanceUID, "1.2.9")
+	seq := (Server{AETitle: "GOPACS", Store: st}).onGet(context.Background(), ae.GetRequest{
+		QueryModel:     ae.StudyRootQueryRetrieveInformationModelGet,
+		IdentifierData: query,
+	})
+
+	var plan *ae.RetrievePlan
+	var stores int
+	var sop string
+	for op, err := range seq {
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch {
+		case op.Plan != nil:
+			plan = op.Plan
+		case op.Store != nil:
+			stores++
+			sop = op.Store.AffectedSOPInstanceUID
+		case op.Result != nil:
+			t.Fatalf("unexpected result %+v", op.Result)
+		}
+	}
+	if plan == nil || plan.Total != 1 {
+		t.Fatalf("plan %+v", plan)
+	}
+	if stores != 1 || sop != "1.2.9.1.1" {
+		t.Fatalf("stores %d %q", stores, sop)
+	}
+}

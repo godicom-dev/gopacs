@@ -36,13 +36,15 @@ func (s Server) ListenAndServe(ctx context.Context) error {
 
 // Serve accepts associations on ln until ctx is cancelled.
 func (s Server) Serve(ctx context.Context, ln net.Listener) error {
-	accepted := make([]string, 0, len(ae.AllStorageSOPClasses)+4)
+	accepted := make([]string, 0, len(ae.AllStorageSOPClasses)+6)
 	accepted = append(accepted, ae.AllStorageSOPClasses...)
 	accepted = append(accepted,
 		ae.PatientRootQueryRetrieveInformationModelFind,
 		ae.StudyRootQueryRetrieveInformationModelFind,
 		ae.PatientRootQueryRetrieveInformationModelMove,
 		ae.StudyRootQueryRetrieveInformationModelMove,
+		ae.PatientRootQueryRetrieveInformationModelGet,
+		ae.StudyRootQueryRetrieveInformationModelGet,
 	)
 	return ae.Serve(ctx, ln, ae.ServerConfig{
 		AETitle:                  s.AETitle,
@@ -50,6 +52,7 @@ func (s Server) Serve(ctx context.Context, ln net.Listener) error {
 		OnCStore:                 s.onStore,
 		OnCFind:                  s.onFind,
 		OnCMove:                  s.onMove,
+		OnCGet:                   s.onGet,
 	})
 }
 
@@ -118,29 +121,54 @@ func (s Server) onMove(_ context.Context, req ae.MoveRequest) iter.Seq2[*ae.Retr
 	if !levelAllowed(req.QueryModel, level) {
 		return fail(dcmstatus.IdentifierDoesNotMatchSOPClass)
 	}
-	hits, err := s.Store.Find(level, query)
+	stores, err := s.storesFor(level, query)
 	if err != nil {
 		return fail(dcmstatus.UnableToProcess)
+	}
+	return ae.PlannedMoveOps(ae.MovePlan{Destination: known, Stores: stores})
+}
+
+// onGet is the C-GET handler. Unlike C-MOVE there is no destination: the
+// sub-operations are stored on the association the request arrived on, so the
+// requestor temporarily acts as a Storage SCP.
+func (s Server) onGet(_ context.Context, req ae.GetRequest) iter.Seq2[*ae.RetrieveOp, error] {
+	level, query := identifierQuery(req.IdentifierData)
+	if !levelAllowed(req.QueryModel, level) {
+		return ae.PlannedOps(ae.GetPlan{Responses: []ae.RetrieveMatch{{Status: dcmstatus.IdentifierDoesNotMatchSOPClass}}})
+	}
+	stores, err := s.storesFor(level, query)
+	if err != nil {
+		return ae.PlannedOps(ae.GetPlan{Responses: []ae.RetrieveMatch{{Status: dcmstatus.UnableToProcess}}})
+	}
+	return ae.PlannedOps(ae.GetPlan{Stores: stores})
+}
+
+// storesFor reads every Part 10 file the query matches into the C-STORE
+// requests a C-MOVE or C-GET sub-operation sends.
+func (s Server) storesFor(level string, query map[string]string) ([]ae.StoreRequest, error) {
+	hits, err := s.Store.Find(level, query)
+	if err != nil {
+		return nil, err
 	}
 	var stores []ae.StoreRequest
 	for _, hit := range hits {
 		files, err := s.Store.ArchiveFiles(hit.Kind, hit.ID)
 		if err != nil {
-			return fail(dcmstatus.UnableToProcess)
+			return nil, err
 		}
 		for _, file := range files {
 			raw, err := os.ReadFile(file.Path)
 			if err != nil {
-				return fail(dcmstatus.UnableToProcess)
+				return nil, err
 			}
 			store, err := storeRequest(raw)
 			if err != nil {
-				return fail(dcmstatus.UnableToProcess)
+				return nil, err
 			}
 			stores = append(stores, store)
 		}
 	}
-	return ae.PlannedMoveOps(ae.MovePlan{Destination: known, Stores: stores})
+	return stores, nil
 }
 
 func identifierQuery(ds *godicom.Dataset) (string, map[string]string) {
@@ -173,10 +201,21 @@ func levelAllowed(model, level string) bool {
 	default:
 		return false
 	}
-	if level == archive.LevelPatient && (model == ae.StudyRootQueryRetrieveInformationModelFind || model == ae.StudyRootQueryRetrieveInformationModelMove) {
+	if level == archive.LevelPatient && isStudyRoot(model) {
 		return false
 	}
 	return true
+}
+
+func isStudyRoot(model string) bool {
+	switch model {
+	case ae.StudyRootQueryRetrieveInformationModelFind,
+		ae.StudyRootQueryRetrieveInformationModelMove,
+		ae.StudyRootQueryRetrieveInformationModelGet:
+		return true
+	default:
+		return false
+	}
 }
 
 func identifier(level string, query *godicom.Dataset, tags map[string]string) *godicom.Dataset {

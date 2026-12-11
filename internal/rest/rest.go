@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/godicom-dev/gonetdicom/dicomweb"
@@ -137,6 +138,7 @@ func (h Handler) list(kind string) http.HandlerFunc {
 			writeArchiveError(w, r, err)
 			return
 		}
+		ids = page(r, ids)
 		if !expand(r) {
 			writeJSON(w, http.StatusOK, ids)
 			return
@@ -182,6 +184,7 @@ func (h Handler) children(kind, child string) http.HandlerFunc {
 			writeArchiveError(w, r, err)
 			return
 		}
+		ids = page(r, ids)
 		if !expand(r) {
 			writeJSON(w, http.StatusOK, ids)
 			return
@@ -456,6 +459,23 @@ func expand(r *http.Request) bool {
 	default:
 		return true
 	}
+}
+
+// page applies Orthanc's list parameters ?limit and ?offset to a slice of
+// identifiers. A bad value is clamped rather than rejected.
+func page(r *http.Request, ids []string) []string {
+	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(ids) {
+		offset = len(ids)
+	}
+	ids = ids[offset:]
+	if limit, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && limit >= 0 && limit < len(ids) {
+		ids = ids[:limit]
+	}
+	return ids
 }
 
 func orthancType(kind string) string {

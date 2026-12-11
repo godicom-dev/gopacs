@@ -1,6 +1,6 @@
 # gopacs
 
-A single-binary DICOM archive. It stores Part 10 files, answers C-ECHO, C-STORE, C-FIND and C-MOVE, and exposes the Orthanc REST paths needed to upload, list, download and send them.
+A single-binary DICOM archive. It stores Part 10 files, answers C-ECHO, C-STORE, C-FIND, C-MOVE and C-GET, and exposes the Orthanc REST paths needed to upload, list, download and send them.
 
 godicom reads and writes the datasets. gonetdicom speaks DIMSE. There is no C compiler and no plugin to install: the codecs travel with godicom.
 
@@ -39,7 +39,7 @@ Resource identifiers are Orthanc identifiers: the SHA-1 of the DICOM identity ta
 | GET | `/changes` | `?since=&limit=`; `DELETE /changes` clears the log |
 | GET | `/patients/{id}/archive` and the same for studies, series, instances | a ZIP of the DICOM files |
 | POST | `/instances` | upload one Part 10 file |
-| GET | `/patients` `/studies` `/series` `/instances` | identifiers; `?expand` returns the resources |
+| GET | `/patients` `/studies` `/series` `/instances` | identifiers; `?limit=` and `?offset=` paginate, `?expand` returns the resources |
 | GET | `/patients/{id}` and the same for studies, series, instances | one resource |
 | GET | `/patients/{id}/studies`, `/studies/{id}/series`, `/studies/{id}/instances`, `/series/{id}/instances` | children |
 | GET | `/studies/{id}/patient`, `/series/{id}/study`, `/series/{id}/patient`, `/instances/{id}/series`, `/instances/{id}/study`, `/instances/{id}/patient` | the parent resource |
@@ -80,6 +80,8 @@ QIDO matches the queried value exactly. A viewer points its DICOMweb root at `ht
 
 Every `v*` tag publishes `gopacs_<version>_<os>_<arch>.tar.gz` for Linux, macOS and Windows, and `ohif-dist-<version>.tar.gz`, a built viewer that can be passed to `-ohif`. The same tag also pushes a multi-arch image to `ghcr.io/godicom-dev/gopacs`; `main` pushes `latest`.
 
+C-MOVE sends to an AE Title saved as a modality; C-GET stores on the requesting association. QIDO matches the queried value exactly.
+
 ## Not in this version
 
-Worklists, anonymization, Orthanc peers, and C-GET. C-MOVE sends to an AE Title saved as a modality. This is not Orthanc; the routes above are the part a script needs in order to store, fetch and send. Image display is the OHIF viewer, and only when `-ohif` points at a built dist.
+Worklists, anonymization, and Orthanc peers. This is not Orthanc; the routes above are the part a script needs in order to store, fetch and send. Image display is the OHIF viewer, and only when `-ohif` points at a built dist.

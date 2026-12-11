@@ -3,6 +3,7 @@ package rest
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -215,18 +216,67 @@ func TestUploadAndReadBack(t *testing.T) {
 	}
 }
 
+// TestListPagination covers Orthanc's ?limit and ?offset on the list routes.
+func TestListPagination(t *testing.T) {
+	st, err := archive.Open(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	h := Handler{Store: st}.Routes()
+
+	for i := 0; i < 3; i++ {
+		raw := part10With(t, fmt.Sprintf("P%d", i), fmt.Sprintf("1.2.3.%d", i), fmt.Sprintf("1.2.3.%d.1", i), fmt.Sprintf("1.2.3.%d.1.1", i))
+		if _, err := st.Put(raw, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ids := func(query string) []string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/studies"+query, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("studies%s %d %s", query, rec.Code, rec.Body.String())
+		}
+		var out []string
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	all := ids("")
+	if len(all) != 3 {
+		t.Fatalf("all %v", all)
+	}
+	first := ids("?limit=2")
+	if len(first) != 2 || first[0] != all[0] || first[1] != all[1] {
+		t.Fatalf("limit %v", first)
+	}
+	last := ids("?offset=2")
+	if len(last) != 1 || last[0] != all[2] {
+		t.Fatalf("offset %v", last)
+	}
+}
+
 func part10(t *testing.T) []byte {
+	t.Helper()
+	return part10With(t, "000000185", "1.2.840.113704.1.111.7016.1342451220.40", "1.2.3.4.5", "1.2.3.4.5.6")
+}
+
+func part10With(t *testing.T, patientID, studyUID, seriesUID, sopInstanceUID string) []byte {
 	t.Helper()
 	ds := godicom.NewDataset()
 	for _, pair := range []struct {
 		tg tag.Tag
 		v  string
 	}{
-		{tag.PatientID, "000000185"},
+		{tag.PatientID, patientID},
 		{tag.PatientName, "Anonymous^Unknown"},
-		{tag.StudyInstanceUID, "1.2.840.113704.1.111.7016.1342451220.40"},
-		{tag.SeriesInstanceUID, "1.2.3.4.5"},
-		{tag.SOPInstanceUID, "1.2.3.4.5.6"},
+		{tag.StudyInstanceUID, studyUID},
+		{tag.SeriesInstanceUID, seriesUID},
+		{tag.SOPInstanceUID, sopInstanceUID},
 		{tag.SOPClassUID, string(uid.CTImageStorage)},
 		{tag.Modality, "CT"},
 	} {
