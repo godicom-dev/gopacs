@@ -40,7 +40,7 @@ func TestModalityEchoAndStore(t *testing.T) {
 		errCh <- ae.Serve(ctx, ln, ae.ServerConfig{
 			AETitle:                  "REMOTE",
 			AcceptedAbstractSyntaxes: []string{string(uid.CTImageStorage)},
-			OnCStore: func(context.Context, ae.StoreRequest) uint16 {
+			OnCStore: func(context.Context, ae.StoreEvent) uint16 {
 				stored.Add(1)
 				return dimse.StatusSuccess
 			},

@@ -43,10 +43,10 @@ func TestCMoveToModality(t *testing.T) {
 		errCh <- ae.Serve(ctx, storeLn, ae.ServerConfig{
 			AETitle:                  "STORESCP",
 			AcceptedAbstractSyntaxes: []string{string(uid.CTImageStorage)},
-			OnCStore: func(_ context.Context, req ae.StoreRequest) uint16 {
+			OnCStore: func(_ context.Context, ev ae.StoreEvent) uint16 {
 				stored.Add(1)
-				if req.MoveOriginatorApplicationEntityTitle != "QRSCU" {
-					t.Errorf("originator %q", req.MoveOriginatorApplicationEntityTitle)
+				if ev.MoveOriginatorApplicationEntityTitle != "QRSCU" {
+					t.Errorf("originator %q", ev.MoveOriginatorApplicationEntityTitle)
 				}
 				return dimse.StatusSuccess
 			},

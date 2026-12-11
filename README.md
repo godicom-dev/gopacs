@@ -15,6 +15,19 @@ DIMSE listens on `:4242` as AE title `GOPACS`. HTTP listens on `:8042`. Files an
 gopacs -ae GOPACS -dicom :4242 -http :8042 -data /var/lib/gopacs
 ```
 
+Or run the image, which includes the OHIF viewer:
+
+```bash
+docker run -d --name gopacs \
+  -p 4242:4242 -p 8042:8042 \
+  -v gopacs-data:/var/lib/gopacs \
+  ghcr.io/godicom-dev/gopacs:latest
+```
+
+The image listens on `:4242` and `:8042`, keeps everything in the
+`gopacs-data` volume, and passes `-ohif /ohif-dist`, so
+`/ohif/viewer` works without a local OHIF build.
+
 ## REST
 
 Resource identifiers are Orthanc identifiers: the SHA-1 of the DICOM identity tags, shown as 40 hex characters grouped `8-8-8-8-8`. Patient ID, then Study, Series and SOP Instance UID, joined with `|`.
@@ -49,7 +62,7 @@ C-FIND accepts the Patient Root and Study Root models. An empty query value matc
 
 Open `http://localhost:8042/`. The browser is sent to `/app/patients`. Each list and resource is a normal URL rendered by the server: `/app/patients`, `/app/studies`, `/app/patients/{id}`, `/app/studies/{id}`, `/app/series/{id}`, `/app/instances/{id}`, `/app/upload`, `/app/lookup`, and `/app/modalities`. `explorer.js` only runs the delete and upload buttons. A resource page can C-STORE that resource to a modality saved on `/app/modalities`.
 
-A study page links to `/ohif/viewer?StudyInstanceUIDs=<StudyInstanceUID>`, the same URL the Orthanc OHIF plugin opens. `-ohif` is the built `platform/app/dist` directory (default `ohif-dist`). When `index.html` is there, gopacs serves it under `/ohif/` and replaces `app-config.js` so OHIF uses `/dicom-web`. The route stays unregistered until that build is present. The page does not render pixels itself.
+`-ohif` is the built `platform/app/dist` directory (default `ohif-dist`). When `index.html` is there, gopacs serves it under `/ohif/` and replaces `app-config.js` so OHIF uses `/dicom-web`; each study page then links to `/ohif/viewer?StudyInstanceUIDs=<StudyInstanceUID>`, the same URL the Orthanc OHIF plugin opens. Without that build the viewer route stays unregistered and the study page shows no viewer link, so a clone works with the pages alone. The Docker image ships the viewer; a `go install` binary needs `-ohif` pointed at a dist (or at the `ohif-dist-*.tar.gz` from a release). The page does not render pixels itself.
 
 ## DICOMweb
 
@@ -62,6 +75,10 @@ The same archive answers DICOMweb under `/dicom-web`:
 | WADO-RS | retrieve a study, series, or instance; `/metadata`; `/frames/{n}`; `/rendered`; `/bulkdata` |
 
 QIDO matches the queried value exactly. A viewer points its DICOMweb root at `http://host:8042/dicom-web`.
+
+## Releases
+
+Every `v*` tag publishes `gopacs_<version>_<os>_<arch>.tar.gz` for Linux, macOS and Windows, and `ohif-dist-<version>.tar.gz`, a built viewer that can be passed to `-ohif`. The same tag also pushes a multi-arch image to `ghcr.io/godicom-dev/gopacs`; `main` pushes `latest`.
 
 ## Not in this version
 

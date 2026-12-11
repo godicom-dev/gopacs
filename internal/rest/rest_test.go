@@ -22,7 +22,11 @@ func TestExplorerPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	h := Handler{Store: st, System: System{Name: "gopacs"}}.Routes()
+	ohifDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ohifDir, "index.html"), []byte("OHIF"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h := Handler{Store: st, System: System{Name: "gopacs"}, OHIFDir: ohifDir}.Routes()
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -68,6 +72,31 @@ func TestExplorerPage(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/system", nil))
 	if rec.Code != http.StatusOK || !bytes.Contains(rec.Body.Bytes(), []byte(`"Name":"gopacs"`)) {
 		t.Fatalf("system still json: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A clone without ohif-dist must not advertise a viewer route that is not
+// registered.
+func TestStudyPageHidesViewerWithoutOHIF(t *testing.T) {
+	st, err := archive.Open(filepath.Join(t.TempDir(), "data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	h := Handler{Store: st}.Routes()
+
+	stored, err := st.Put(part10(t), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/app/studies/"+stored.StudyID, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("study %d", rec.Code)
+	}
+	if bytes.Contains(rec.Body.Bytes(), []byte("Open OHIF viewer")) || bytes.Contains(rec.Body.Bytes(), []byte("/ohif/viewer")) {
+		t.Fatalf("study advertised an unregistered viewer: %s", rec.Body.String())
 	}
 }
 

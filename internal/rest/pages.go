@@ -157,6 +157,10 @@ func (h Handler) uiStudy(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = dicomDay(mainTag(study, "StudyDate"))
 	}
+	ohif := ""
+	if ohifDirReady(h.OHIFDir) {
+		ohif = "/ohif/viewer?StudyInstanceUIDs=" + url.QueryEscape(mainTag(study, "StudyInstanceUID"))
+	}
 	h.render(w, http.StatusOK, "detail", h.withSend(uiPage{
 		Title: orDefault(title, "Study"),
 		Crumbs: []uiCrumb{
@@ -166,7 +170,7 @@ func (h Handler) uiStudy(w http.ResponseWriter, r *http.Request) {
 		Tags: tagRows(study.MainDicomTags), Rows: series, Empty: "No series", ShowChildren: true,
 		Kind: "study", Zip: "/studies/" + study.ID + "/archive",
 		Delete: "/studies/" + study.ID, Next: "/app/patients/" + study.ParentPatient,
-		OHIF: "/ohif/viewer?StudyInstanceUIDs=" + url.QueryEscape(mainTag(study, "StudyInstanceUID")),
+		OHIF: ohif,
 	}, "study", study.ID))
 }
 

@@ -5,8 +5,8 @@ go 1.26.0
 toolchain go1.26.4
 
 require (
-	github.com/godicom-dev/godicom v0.34.0
-	github.com/godicom-dev/gonetdicom v0.18.1-0.20261023102548-baee8676f1ba
+	github.com/godicom-dev/godicom v0.43.0
+	github.com/godicom-dev/gonetdicom v0.24.0
 	modernc.org/sqlite v1.61.0
 )
 

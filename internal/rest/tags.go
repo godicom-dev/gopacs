@@ -86,9 +86,9 @@ func sequenceValue(ds *godicom.Dataset, tg tag.Tag) []any {
 	if !ok || seq == nil {
 		return []any{}
 	}
-	out := make([]any, 0, len(seq.Items()))
-	for _, item := range seq.Items() {
-		out = append(out, tagObject(item))
+	out := make([]any, 0, seq.Len())
+	for i := 0; i < seq.Len(); i++ {
+		out = append(out, tagObject(seq.Get(i)))
 	}
 	return out
 }

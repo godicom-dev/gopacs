@@ -4,6 +4,7 @@ package dimse
 import (
 	"context"
 	"errors"
+	"iter"
 	"net"
 	"os"
 	"strconv"
@@ -52,11 +53,12 @@ func (s Server) Serve(ctx context.Context, ln net.Listener) error {
 	})
 }
 
-func (s Server) onStore(_ context.Context, req ae.StoreRequest) uint16 {
-	if req.Data == nil {
+func (s Server) onStore(_ context.Context, ev ae.StoreEvent) uint16 {
+	ds, err := ev.Decode()
+	if err != nil {
 		return dcmstatus.CannotUnderstand
 	}
-	fd := &godicom.FileDataset{Dataset: req.Data, FileMeta: req.FileMeta}
+	fd := &godicom.FileDataset{Dataset: ds, FileMeta: ev.FileMeta}
 	raw, err := godicom.EncodeFile(fd, &godicom.WriteOptions{EnforceFileFormat: true})
 	if err != nil {
 		return dcmstatus.CannotUnderstand
@@ -70,14 +72,14 @@ func (s Server) onStore(_ context.Context, req ae.StoreRequest) uint16 {
 	return dcmstatus.Success
 }
 
-func (s Server) onFind(_ context.Context, req ae.FindRequest) []ae.FindMatch {
+func (s Server) onFind(_ context.Context, req ae.FindRequest) iter.Seq2[ae.FindMatch, error] {
 	level, query := identifierQuery(req.IdentifierData)
 	if !levelAllowed(req.QueryModel, level) {
-		return []ae.FindMatch{{Status: dcmstatus.IdentifierDoesNotMatchSOPClass}}
+		return ae.FindSeq([]ae.FindMatch{{Status: dcmstatus.IdentifierDoesNotMatchSOPClass}})
 	}
 	hits, err := s.Store.Find(level, query)
 	if err != nil {
-		return []ae.FindMatch{{Status: dcmstatus.UnableToProcess}}
+		return ae.FindSeq([]ae.FindMatch{{Status: dcmstatus.UnableToProcess}})
 	}
 	out := make([]ae.FindMatch, 0, len(hits)+1)
 	for _, hit := range hits {
@@ -87,55 +89,58 @@ func (s Server) onFind(_ context.Context, req ae.FindRequest) []ae.FindMatch {
 		})
 	}
 	out = append(out, ae.FindMatch{Status: dimse.StatusSuccess})
-	return out
+	return ae.FindSeq(out)
 }
 
 // onMove is the evt.EVT_C_MOVE handler. The first result is the destination
 // address, which pynetdicom yields before any match. An AE Title that is not
 // in the modality table is an unknown destination.
-func (s Server) onMove(_ context.Context, req ae.MoveRequest) ae.MovePlan {
+func (s Server) onMove(_ context.Context, req ae.MoveRequest) iter.Seq2[*ae.RetrieveOp, error] {
 	dest, err := s.Store.ModalityByAET(req.MoveDestination)
 	if errors.Is(err, archive.ErrNotFound) {
-		return ae.MovePlan{Destination: &ae.MoveDestination{}}
+		return ae.PlannedMoveOps(ae.MovePlan{Destination: &ae.MoveDestination{}})
 	}
 	if err != nil {
-		return ae.MovePlan{Responses: []ae.RetrieveMatch{{Status: dcmstatus.UnableToProcess}}}
+		return ae.PlannedMoveOps(ae.MovePlan{Responses: []ae.RetrieveMatch{{Status: dcmstatus.UnableToProcess}}})
 	}
 	known := &ae.MoveDestination{
 		Addr:      net.JoinHostPort(dest.Host, strconv.Itoa(dest.Port)),
 		CalledAE:  dest.AET,
 		CallingAE: s.AETitle,
 	}
+	fail := func(status uint16) iter.Seq2[*ae.RetrieveOp, error] {
+		return ae.PlannedMoveOps(ae.MovePlan{
+			Destination: known,
+			Responses:   []ae.RetrieveMatch{{Status: status}},
+		})
+	}
 	level, query := identifierQuery(req.IdentifierData)
 	if !levelAllowed(req.QueryModel, level) {
-		return ae.MovePlan{
-			Destination: known,
-			Responses:   []ae.RetrieveMatch{{Status: dcmstatus.IdentifierDoesNotMatchSOPClass}},
-		}
+		return fail(dcmstatus.IdentifierDoesNotMatchSOPClass)
 	}
 	hits, err := s.Store.Find(level, query)
 	if err != nil {
-		return ae.MovePlan{Destination: known, Responses: []ae.RetrieveMatch{{Status: dcmstatus.UnableToProcess}}}
+		return fail(dcmstatus.UnableToProcess)
 	}
 	var stores []ae.StoreRequest
 	for _, hit := range hits {
 		files, err := s.Store.ArchiveFiles(hit.Kind, hit.ID)
 		if err != nil {
-			return ae.MovePlan{Destination: known, Responses: []ae.RetrieveMatch{{Status: dcmstatus.UnableToProcess}}}
+			return fail(dcmstatus.UnableToProcess)
 		}
 		for _, file := range files {
 			raw, err := os.ReadFile(file.Path)
 			if err != nil {
-				return ae.MovePlan{Destination: known, Responses: []ae.RetrieveMatch{{Status: dcmstatus.UnableToProcess}}}
+				return fail(dcmstatus.UnableToProcess)
 			}
 			store, err := storeRequest(raw)
 			if err != nil {
-				return ae.MovePlan{Destination: known, Responses: []ae.RetrieveMatch{{Status: dcmstatus.UnableToProcess}}}
+				return fail(dcmstatus.UnableToProcess)
 			}
 			stores = append(stores, store)
 		}
 	}
-	return ae.MovePlan{Destination: known, Stores: stores}
+	return ae.PlannedMoveOps(ae.MovePlan{Destination: known, Stores: stores})
 }
 
 func identifierQuery(ds *godicom.Dataset) (string, map[string]string) {

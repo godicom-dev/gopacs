@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      OHIF_VERSION: v3.13.18
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Build binaries
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME}"
+          mkdir -p out
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+            os=${target%/*}
+            arch=${target#*/}
+            ext=""
+            [ "$os" = windows ] && ext=".exe"
+            name="gopacs_${version}_${os}_${arch}"
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+              -ldflags "-s -w -X main.version=${version}" \
+              -o "out/$name/gopacs${ext}" ./cmd/gopacs
+            tar -czf "out/$name.tar.gz" -C "out/$name" .
+          done
+
+      - name: Build the OHIF viewer
+        run: |
+          set -eu
+          corepack enable
+          git clone --depth 1 --branch "$OHIF_VERSION" https://github.com/OHIF/Viewers.git /tmp/ohif
+          cd /tmp/ohif
+          pnpm install --frozen-lockfile
+          pnpm --filter @ohif/app run build:viewer
+          tar -czf "${GITHUB_WORKSPACE}/out/ohif-dist-${GITHUB_REF_NAME}.tar.gz" -C platform/app dist
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/*.tar.gz --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/*.tar.gz --generate-notes
+          fi
