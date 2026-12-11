@@ -26,7 +26,7 @@ jobs:
       - name: Build binaries
         run: |
           set -eu
-          version="${GITHUB_REF_NAME}"
+          version="${GITHUB_REF_NAME#v}"
           mkdir -p out
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
             os=${target%/*}
@@ -48,7 +48,8 @@ jobs:
           cd /tmp/ohif
           pnpm install --frozen-lockfile
           pnpm --filter @ohif/app run build:viewer
-          tar -czf "${GITHUB_WORKSPACE}/out/ohif-dist-${GITHUB_REF_NAME}.tar.gz" -C platform/app dist
+          version="${GITHUB_REF_NAME#v}"
+          tar -czf "${GITHUB_WORKSPACE}/out/ohif-dist-${version}.tar.gz" -C platform/app dist
 
       - name: Publish the release
         env:
